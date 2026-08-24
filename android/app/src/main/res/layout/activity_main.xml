@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <!-- Header -->
+        <LinearLayout style="@style/Card" android:orientation="vertical">
+            <TextView android:id="@+id/netName" style="@style/H1" android:text="…" />
+            <TextView android:id="@+id/netKind" style="@style/Sub" />
+            <TextView android:id="@+id/netAddr" style="@style/Sub" />
+        </LinearLayout>
+
+        <!-- Speeds -->
+        <LinearLayout
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginTop="10dp">
+            <LinearLayout style="@style/CardHalf" android:orientation="vertical">
+                <TextView style="@style/Sub" android:text="↓ Download" android:textColor="@color/down" android:textStyle="bold"/>
+                <TextView android:id="@+id/downSpeed" style="@style/Big" android:text="0 KB/s"/>
+            </LinearLayout>
+            <Space android:layout_width="10dp" android:layout_height="1dp"/>
+            <LinearLayout style="@style/CardHalf" android:orientation="vertical">
+                <TextView style="@style/Sub" android:text="↑ Upload" android:textColor="@color/up" android:textStyle="bold"/>
+                <TextView android:id="@+id/upSpeed" style="@style/Big" android:text="0 KB/s"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Chart -->
+        <LinearLayout style="@style/Card" android:orientation="vertical" android:layout_marginTop="10dp">
+            <LinearLayout
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <Button android:id="@+id/tab5m" style="@style/Tab" android:text="5 min"/>
+                <Button android:id="@+id/tab1h" style="@style/Tab" android:text="1 h"/>
+                <Button android:id="@+id/tab24h" style="@style/Tab" android:text="24 h"/>
+            </LinearLayout>
+            <com.zavads.netpulse.ChartView
+                android:id="@+id/chart"
+                android:layout_width="match_parent"
+                android:layout_height="170dp"
+                android:layout_marginTop="8dp"/>
+        </LinearLayout>
+
+        <!-- Tiles -->
+        <LinearLayout
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginTop="10dp">
+            <LinearLayout style="@style/CardHalf" android:orientation="vertical">
+                <TextView style="@style/Sub" android:text="Last 5 min"/>
+                <TextView android:id="@+id/t5m" style="@style/Mid"/>
+                <TextView android:id="@+id/s5m" style="@style/Sub"/>
+            </LinearLayout>
+            <Space android:layout_width="10dp" android:layout_height="1dp"/>
+            <LinearLayout style="@style/CardHalf" android:orientation="vertical">
+                <TextView style="@style/Sub" android:text="Last hour"/>
+                <TextView android:id="@+id/t1h" style="@style/Mid"/>
+                <TextView android:id="@+id/s1h" style="@style/Sub"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:layout_marginTop="10dp">
+            <LinearLayout style="@style/CardHalf" android:orientation="vertical">
+                <TextView style="@style/Sub" android:text="Last 24 h"/>
+                <TextView android:id="@+id/t24h" style="@style/Mid"/>
+                <TextView android:id="@+id/s24h" style="@style/Sub"/>
+            </LinearLayout>
+            <Space android:layout_width="10dp" android:layout_height="1dp"/>
+            <LinearLayout style="@style/CardHalf" android:orientation="vertical">
+                <TextView style="@style/Sub" android:text="Today"/>
+                <TextView android:id="@+id/tToday" style="@style/Mid"/>
+                <TextView android:id="@+id/sToday" style="@style/Sub"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Speed test -->
+        <LinearLayout style="@style/Card" android:orientation="vertical" android:layout_marginTop="10dp">
+            <LinearLayout
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView android:id="@+id/stMain" style="@style/Mid" android:layout_width="0dp"
+                    android:layout_weight="1" android:text="Speed test"/>
+                <Button android:id="@+id/stBtn" style="@style/Tab" android:text="Run"/>
+            </LinearLayout>
+            <TextView android:id="@+id/stDetail" style="@style/Sub"/>
+        </LinearLayout>
+
+        <TextView android:id="@+id/footer" style="@style/Sub"
+            android:layout_marginTop="10dp" android:gravity="center"/>
+    </LinearLayout>
+</ScrollView>
