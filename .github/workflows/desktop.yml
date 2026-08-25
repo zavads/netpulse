@@ -6,6 +6,9 @@ on:
     paths: ['desktop-go/**', '.github/workflows/desktop.yml']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,7 +32,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete latest -y --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
-          gh release create latest out/* --repo "$GITHUB_REPOSITORY" \
-            --title "NetPulse (latest builds)" \
-            --notes "Автоматическая сборка. Windows: NetPulse.exe · Linux: netpulse-linux-amd64 / arm64. APK для Android появится здесь же."
+          gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create latest --repo "$GITHUB_REPOSITORY" \
+              --title "NetPulse (latest builds)" \
+              --notes "Автоматическая сборка. Windows: NetPulse.exe · Linux: netpulse-linux-amd64 / arm64 · Android: NetPulse.apk"
+          gh release upload latest out/* --clobber --repo "$GITHUB_REPOSITORY"
