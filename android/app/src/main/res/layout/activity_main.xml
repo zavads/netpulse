@@ -93,6 +93,17 @@
             <TextView android:id="@+id/stDetail" style="@style/Sub"/>
         </LinearLayout>
 
+        <!-- Speed test history -->
+        <LinearLayout android:id="@+id/stHistoryCard" style="@style/Card"
+            android:orientation="vertical" android:layout_marginTop="10dp"
+            android:visibility="gone">
+            <TextView style="@style/Sub" android:text="Speed test history"
+                android:textStyle="bold" android:textColor="@color/text"/>
+            <TextView android:id="@+id/stHistory" style="@style/Sub"
+                android:layout_marginTop="6dp" android:fontFamily="monospace"
+                android:textSize="11sp" android:lineSpacingExtra="3dp"/>
+        </LinearLayout>
+
         <TextView android:id="@+id/footer" style="@style/Sub"
             android:layout_marginTop="10dp" android:gravity="center"/>
     </LinearLayout>

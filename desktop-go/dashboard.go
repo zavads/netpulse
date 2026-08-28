@@ -48,6 +48,11 @@ button{background:var(--card2);color:var(--text);border:0;border-radius:9px;padd
 button:hover{filter:brightness(1.15)}
 .foot{display:flex;justify-content:space-between;color:var(--sub);font-size:12px;padding:0 4px}
 .orange{color:var(--accent)}
+.sttable{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;margin-top:4px}
+.sttable th{text-align:left;color:var(--sub);font-weight:600;padding:3px 8px 3px 0;border-bottom:1px solid var(--grid)}
+.sttable td{padding:4px 8px 4px 0;border-bottom:1px solid var(--grid);white-space:nowrap}
+.sttable td.net{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sttable tr:last-child td{border-bottom:0}
 </style>
 </head>
 <body>
@@ -96,6 +101,11 @@ button:hover{filter:brightness(1.15)}
       <button id="st_btn">Run</button>
     </div>
     <div class="stsub" id="st_detail" style="display:none"></div>
+  </div>
+
+  <div class="card" id="hist_card" style="display:none">
+    <div class="stbig">Speed test history</div>
+    <table class="sttable" id="hist_tbl"></table>
   </div>
 
   <div class="foot"><span id="f_if"></span><span id="f_since"></span></div>
@@ -168,7 +178,31 @@ function render(){
   const since=new Date(d.since);
   $('f_since').textContent='Stats since '+since.toLocaleDateString(undefined,{day:'numeric',month:'short'});
   $('f_if').textContent=d.net.iface?('Interface '+d.net.iface):'';
+  if(sp.lastRun&&sp.lastRun!==lastSeenTest&&!run){lastSeenTest=sp.lastRun;pollHistory();}
   draw();
+}
+
+let lastSeenTest='';
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+async function pollHistory(){
+  try{
+    const r=await fetch('/api/speedtests');
+    const recs=await r.json();
+    const card=$('hist_card');
+    if(!recs.length){card.style.display='none';return;}
+    card.style.display='';
+    const rows=recs.slice(-12).reverse().map(function(t){
+      const d=new Date(t.t);
+      const ds=d.toLocaleDateString(undefined,{day:'numeric',month:'short'})+' '+
+               d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+      return '<tr><td>'+ds+'</td><td class="net">'+esc(t.net||'—')+'</td>'+
+             '<td>↓ '+fmbps(t.down)+'</td><td>↑ '+fmbps(t.up)+'</td>'+
+             '<td>'+fms(t.ping)+'</td><td>'+fms(t.jitter)+'</td>'+
+             '<td>'+fms(t.ldown)+' / '+fms(t.lup)+'</td></tr>';
+    }).join('');
+    $('hist_tbl').innerHTML='<tr><th>Date</th><th>Network</th><th>Down</th><th>Up</th>'+
+      '<th>Ping</th><th>Jitter</th><th>Loaded ↓/↑</th></tr>'+rows;
+  }catch(e){}
 }
 
 function draw(){
@@ -221,6 +255,7 @@ function draw(){
 }
 
 poll();
+pollHistory();
 setInterval(poll,1000);
 </script>
 </body>

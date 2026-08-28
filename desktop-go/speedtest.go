@@ -32,6 +32,8 @@ type SpeedTest struct {
 	mu sync.Mutex
 	SpeedResult
 	cancelRun context.CancelFunc
+	// onDone is called with the final snapshot after a successful run.
+	onDone func(SpeedResult)
 }
 
 const (
@@ -96,6 +98,12 @@ func (s *SpeedTest) run(ctx context.Context) {
 			t.LastRun = &now
 			t.cancelRun = nil
 		})
+		res := s.Snapshot()
+		// Record only full, uncancelled runs.
+		if ctx.Err() == nil && res.Phase == "idle" &&
+			(res.DownMbps != nil || res.UpMbps != nil) && s.onDone != nil {
+			s.onDone(res)
+		}
 	}()
 
 	s.fetchTrace(ctx)

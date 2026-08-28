@@ -23,6 +23,7 @@ struct DayStat: Identifiable {
 struct StatsView: View {
     @EnvironmentObject var monitor: TrafficMonitor
     @State private var selectedDay: Date?
+    @State private var section = 0   // 0 = traffic, 1 = speed tests
 
     private let downColor = Color.blue
     private let upColor = Color.green
@@ -33,25 +34,37 @@ struct StatsView: View {
         let stats = Self.dayStats(from: all)
 
         VStack(alignment: .leading, spacing: 12) {
-            if stats.isEmpty {
-                emptyState
-            } else {
-                allTimeHeader(stats)
-                Divider()
-                overviewChart(stats)
-                Divider()
-                HStack(alignment: .top, spacing: 14) {
-                    dayList(stats)
-                    dayDetail(stats: stats, all: all)
-                }
+            Picker("", selection: $section) {
+                Text("Traffic").tag(0)
+                Text("Speed tests").tag(1)
             }
-            HStack {
-                Text("Statistics are collected while NetPulse is running.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                Spacer()
-                Button("Export CSV…") { exportCSV(stats) }
-                    .disabled(stats.isEmpty)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 260)
+
+            if section == 1 {
+                SpeedTestStatsView()
+            } else {
+                if stats.isEmpty {
+                    emptyState
+                } else {
+                    allTimeHeader(stats)
+                    Divider()
+                    overviewChart(stats)
+                    Divider()
+                    HStack(alignment: .top, spacing: 14) {
+                        dayList(stats)
+                        dayDetail(stats: stats, all: all)
+                    }
+                }
+                HStack {
+                    Text("Statistics are collected while NetPulse is running.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                    Spacer()
+                    Button("Export CSV…") { exportCSV(stats) }
+                        .disabled(stats.isEmpty)
+                }
             }
         }
         .padding(16)

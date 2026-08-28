@@ -50,7 +50,7 @@ class MainActivity : AppCompatActivity() {
         updateTabHighlight(tabs, R.id.tab5m)
 
         findViewById<Button>(R.id.stBtn).setOnClickListener {
-            if (SpeedTest.running()) SpeedTest.cancel() else SpeedTest.start()
+            if (SpeedTest.running()) SpeedTest.cancel() else SpeedTest.start(applicationContext)
         }
     }
 
@@ -135,9 +135,33 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        refreshTestHistory()
+
         val since = SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(Store.trackingSince))
         tv(R.id.footer).text = "Stats since $since · collected while NetPulse is running"
 
         chart.invalidate()
+    }
+
+    private var lastHistCount = -1
+
+    private fun refreshTestHistory() {
+        val recs = synchronized(Store) { Store.speedTests.toList() }
+        val card = findViewById<android.view.View>(R.id.stHistoryCard)
+        if (recs.isEmpty()) {
+            card.visibility = android.view.View.GONE
+            lastHistCount = 0
+            return
+        }
+        card.visibility = android.view.View.VISIBLE
+        if (recs.size == lastHistCount) return   // rebuild only when a new test lands
+        lastHistCount = recs.size
+        val df = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
+        fun m(v: Double) = if (v < 0) "—" else if (v >= 100) "%.0f".format(v) else "%.1f".format(v)
+        tv(R.id.stHistory).text = recs.takeLast(10).reversed().joinToString("\n") { r ->
+            val net = if (r.net.isEmpty()) "" else "  ·  ${r.net}"
+            val ping = if (r.ping < 0) "" else "  ·  ping %.0f ms".format(r.ping)
+            "${df.format(Date(r.t))}   ↓ ${m(r.down)}  ↑ ${m(r.up)} Mbps$ping$net"
+        }
     }
 }

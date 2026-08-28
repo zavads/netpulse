@@ -151,6 +151,16 @@ final class SpeedTester: NSObject, ObservableObject, URLSessionDataDelegate, URL
             await MainActor.run {
                 self.lastRun = Date()
                 self.phase = (self.downMbps == nil && self.upMbps == nil) ? .failed : .idle
+                if self.phase == .idle {
+                    SpeedTestHistory.shared.add(SpeedTestRecord(
+                        date: self.lastRun ?? Date(),
+                        network: TrafficMonitor.shared.connection.trafficLabel,
+                        downMbps: self.downMbps, upMbps: self.upMbps,
+                        pingMs: self.pingMs, jitterMs: self.jitterMs,
+                        loadedDownMs: self.loadedDownMs, loadedUpMs: self.loadedUpMs,
+                        server: self.serverLocation, ip: self.clientIP,
+                        dataUsed: self.dataUsedBytes))
+                }
             }
         } catch {
             await MainActor.run { self.phase = Task.isCancelled ? .idle : .failed }

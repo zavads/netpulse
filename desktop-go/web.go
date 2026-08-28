@@ -7,8 +7,9 @@ import (
 )
 
 type Server struct {
-	col *Collector
-	st  *SpeedTest
+	col  *Collector
+	st   *SpeedTest
+	hist *TestHistory
 }
 
 type statsResponse struct {
@@ -78,6 +79,13 @@ func (s *Server) Serve(addr string) error {
 	mux.HandleFunc("/api/stats", s.handleStats)
 	mux.HandleFunc("/api/hours", s.handleHours)
 	mux.HandleFunc("/api/speedtest", s.handleSpeed)
+	mux.HandleFunc("/api/speedtests", func(w http.ResponseWriter, r *http.Request) {
+		recs := s.hist.Snapshot()
+		if recs == nil {
+			recs = []TestRec{}
+		}
+		writeJSONResp(w, recs)
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)

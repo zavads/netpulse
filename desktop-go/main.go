@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 )
 
 const listenAddr = "127.0.0.1:8642"
@@ -16,7 +17,20 @@ func main() {
 
 	col := NewCollector()
 	st := &SpeedTest{SpeedResult: SpeedResult{Phase: "idle"}}
-	srv := &Server{col: col, st: st}
+	hist := NewTestHistory()
+	st.onDone = func(res SpeedResult) {
+		col.mu.Lock()
+		label := col.netInfo.TrafficLabel
+		col.mu.Unlock()
+		hist.Add(TestRec{
+			T: time.Now(), Net: label,
+			Down: res.DownMbps, Up: res.UpMbps,
+			Ping: res.PingMs, Jitter: res.JitterMs,
+			LDown: res.LoadDown, LUp: res.LoadUp,
+			Server: res.Server,
+		})
+	}
+	srv := &Server{col: col, st: st, hist: hist}
 
 	go col.Run()
 

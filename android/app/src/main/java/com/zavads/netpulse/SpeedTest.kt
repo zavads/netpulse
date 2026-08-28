@@ -26,6 +26,7 @@ object SpeedTest {
     @Volatile var dataUsed = 0.0
     @Volatile var lastRun = 0L
     @Volatile private var cancelled = false
+    @Volatile private var appCtx: android.content.Context? = null
 
     private const val PING_URL = "https://speed.cloudflare.com/__down?bytes=0"
     private const val DOWN_URL = "https://speed.cloudflare.com/__down?bytes=50000000"
@@ -36,8 +37,9 @@ object SpeedTest {
 
     fun cancel() { cancelled = true }
 
-    fun start() {
+    fun start(ctx: android.content.Context? = null) {
         if (running()) return
+        ctx?.let { appCtx = it.applicationContext }
         cancelled = false
         phase = "ping"
         pingMs = null; jitterMs = null; downMbps = null; upMbps = null
@@ -86,6 +88,13 @@ object SpeedTest {
             loadedUpMs = median(loadPings)
 
             phase = if (downMbps == null && upMbps == null) "failed" else "idle"
+            if (phase == "idle") {
+                appCtx?.let {
+                    Store.addSpeedTest(it, TestRec(System.currentTimeMillis(), Store.netLabel,
+                        downMbps ?: -1.0, upMbps ?: -1.0, pingMs ?: -1.0, jitterMs ?: -1.0,
+                        loadedDownMs ?: -1.0, loadedUpMs ?: -1.0, server))
+                }
+            }
         } catch (e: Exception) {
             phase = if (cancelled) "idle" else "failed"
         } finally {

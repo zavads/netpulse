@@ -7,6 +7,10 @@ import java.io.File
 
 data class Sample(val t: Long, val rx: Double, val tx: Double, val dur: Double)
 data class Bucket(val t: Long, var rx: Double, var tx: Double, val network: String = "")
+/** One completed speed test; negative values mean "not measured". */
+data class TestRec(val t: Long, val net: String, val down: Double, val up: Double,
+                   val ping: Double, val jitter: Double, val ldown: Double, val lup: Double,
+                   val server: String)
 
 /**
  * Shared in-memory store + persistence, mirroring the desktop apps:
@@ -25,6 +29,7 @@ object Store {
     val seconds = ArrayList<Sample>()
     val minutes = ArrayList<Bucket>()
     val hours = ArrayList<Bucket>()
+    val speedTests = ArrayList<TestRec>()
 
     var curMinStart = minuteStart(System.currentTimeMillis())
     var curMinRx = 0.0
@@ -102,6 +107,40 @@ object Store {
         return doubleArrayOf(rx, tx)
     }
 
+    // ---- speed test history ----
+
+    @Synchronized
+    fun addSpeedTest(ctx: Context, r: TestRec) {
+        speedTests.add(r)
+        while (speedTests.size > 500) speedTests.removeAt(0)
+        try {
+            val arr = JSONArray()
+            for (t in speedTests) {
+                arr.put(JSONObject().put("t", t.t).put("net", t.net)
+                    .put("d", t.down).put("u", t.up).put("p", t.ping).put("j", t.jitter)
+                    .put("ld", t.ldown).put("lu", t.lup).put("s", t.server))
+            }
+            File(ctx.filesDir, "speedtests.json").writeText(arr.toString())
+        } catch (_: Exception) {}
+    }
+
+    private fun loadSpeedTests(ctx: Context) {
+        try {
+            val f = File(ctx.filesDir, "speedtests.json")
+            if (!f.exists()) return
+            val arr = JSONArray(f.readText())
+            speedTests.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                speedTests.add(TestRec(o.getLong("t"), o.optString("net", ""),
+                    o.optDouble("d", -1.0), o.optDouble("u", -1.0),
+                    o.optDouble("p", -1.0), o.optDouble("j", -1.0),
+                    o.optDouble("ld", -1.0), o.optDouble("lu", -1.0),
+                    o.optString("s", "")))
+            }
+        } catch (_: Exception) {}
+    }
+
     // ---- persistence ----
 
     private fun bucketsToJson(list: List<Bucket>): JSONArray {
@@ -148,6 +187,7 @@ object Store {
 
     @Synchronized
     fun load(ctx: Context) {
+        loadSpeedTests(ctx)
         try {
             val hf = File(ctx.filesDir, "hours.json")
             if (hf.exists()) {
