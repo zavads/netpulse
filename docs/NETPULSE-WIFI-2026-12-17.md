@@ -84,3 +84,7 @@ swift build --disable-sandbox -c release -debug-info-format none --arch arm64 --
 2.1. Флаг --enable-login при первом запуске установленного приложения регистрирует SMAppService.mainApp, если он ещё не зарегистрирован. Результат сохраняется в lastLoginRegistration. Это снимок на момент регистрации. Для текущего состояния см. Launch at login в меню. Обычный запуск сохраняет выбор пользователя. При requiresApproval необходимо подтверждение в системных настройках.
 
 Проверки включали тесты BandPolicy, отсутствие кириллицы в исполняемых строках Swift, универсальную сборку arm64 и x86_64, проверку подписи и ZIP. SHA-256 NetPulse-2.1-universal.zip — 22aaa708312e28adf98aa61dcdcc42ee5d3d9caf7e1bb3b430037d1e7990712b.
+
+## 17 декабря 2026 · NetPulse 2.1.1
+
+Регистрация при явном запуске с --enable-login теперь выполняется и при начальном статусе notFound. При enabled и requiresApproval повторная регистрация не выполняется. Проверять lastLoginRegistration после завершения запуска, поскольку запись настроек может задержаться. Проверены обе архитектуры и тесты BandPolicy. SHA-256 NetPulse-2.1.1-universal.zip — 7f7a15b48c7afaddf2f765b6329810a9b49d8a9bf26ff604ef5a8d3c79d8a810.

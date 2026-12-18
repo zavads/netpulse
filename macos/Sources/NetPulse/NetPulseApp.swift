@@ -39,7 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // One explicit deployment request. Later launches respect the user's toggle.
         if CommandLine.arguments.contains("--enable-login") {
             let service = SMAppService.mainApp
-            if service.status == .notRegistered {
+            if service.status == .notRegistered || service.status == .notFound {
                 do { try service.register() }
                 catch { NSLog("Login registration failed: %@", String(describing: error)) }
             }
