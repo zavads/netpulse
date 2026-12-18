@@ -276,13 +276,25 @@ struct WiFiPanel: View {
                 Toggle("Alerts", isOn: $watch.alerts).toggleStyle(.checkbox)
                     .help("Show notifications about your home Wi-Fi band.")
                 Spacer()
-                Menu("Switch to") {
-                    ForEach([RadioBand.six, .five], id: \.self) { band in
-                        Button(band.label) { watch.switchBand(band) }.disabled(watch.link?.band == band)
+                ForEach([RadioBand.five, .six], id: \.self) { band in
+                    let current = watch.link?.band == band
+                    if current {
+                        Label(band.label, systemImage: "checkmark")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 64, height: 20)
+                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                            .accessibilityLabel("Current band: \(band.label)")
+                            .help("Already connected to \(band.label)")
+                    } else {
+                        Button { watch.switchBand(band) } label: {
+                            Text(band.label).frame(width: 48)
+                        }
+                        .frame(width: 64)
+                        .disabled(!watch.isHome || watch.busy || tester.isRunning || watch.link?.band == nil)
+                        .help("Switch to \(band.label). Wi-Fi may briefly disconnect.")
                     }
-                }.fixedSize()
-                    .disabled(!watch.isHome || watch.busy || tester.isRunning || watch.link?.band == nil)
-                    .help("Switch the home Wi-Fi band. This may briefly interrupt your connection.")
+                }
             }.controlSize(.small)
             if let status {
                 Text(status).foregroundStyle(watch.warning ? Color.orange : Color.secondary)

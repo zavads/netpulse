@@ -16,7 +16,7 @@ struct PopoverView: View {
     @ViewState private var range: ChartRange = .fiveMin
     @ObservedObject private var tester = SpeedTester.shared
     @ViewState private var meteredConfirm = false
-    @ViewState private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    let openSettings: () -> Void
 
     private let downColor = Color.blue
     private let upColor = Color.green
@@ -82,14 +82,15 @@ struct PopoverView: View {
                 }
             }
             Spacer()
+            Button(action: openSettings) {
+                Label("Settings", systemImage: "gearshape")
+            }
+            .controlSize(.small)
+            .help("Open NetPulse settings")
             Menu {
                 Button("Statistics…") {
                     NotificationCenter.default.post(name: .openStatsWindow, object: nil)
                 }
-                Toggle("Launch at login", isOn: Binding(
-                    get: { launchAtLogin },
-                    set: { enable in setLaunchAtLogin(enable) }
-                ))
                 Divider()
                 Button("Reset statistics") {
                     monitor.resetStatistics()
@@ -104,23 +105,7 @@ struct PopoverView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .onAppear {
-                launchAtLogin = (SMAppService.mainApp.status == .enabled)
-            }
         }
-    }
-
-    private func setLaunchAtLogin(_ enable: Bool) {
-        do {
-            if enable {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-        } catch {
-            // Keep UI aligned with actual OS status if registration fails (e.g. non-bundle debug run).
-        }
-        launchAtLogin = (SMAppService.mainApp.status == .enabled)
     }
 
     private var connectionGradient: [Color] {
@@ -516,5 +501,54 @@ struct PopoverView: View {
         }
         .font(.caption2)
         .foregroundStyle(.tertiary)
+    }
+}
+
+struct NetPulseSettings: View {
+    @ObservedObject private var watch = WiFiWatch.shared
+    @ObservedObject private var monitor = TrafficMonitor.shared
+    @ViewState private var login = SMAppService.mainApp.status
+    @ViewState private var loginError = false
+
+    private func setLogin(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        loginError = false
+        do {
+            if enabled { try service.register() }
+            else { try service.unregister() }
+        } catch { loginError = true }
+        login = service.status
+    }
+
+    var body: some View {
+        Form {
+            Section("General") {
+                Toggle("Launch at login", isOn: Binding(
+                    get: { login == .enabled }, set: setLogin))
+                    .disabled(login == .requiresApproval)
+                if login == .requiresApproval || loginError {
+                    Text("Check the NetPulse entry in System Settings.")
+                        .foregroundStyle(.secondary)
+                    Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                }
+            }
+            Section("Home Wi-Fi") {
+                Toggle("Automatically switch to 6 or 5 GHz", isOn: $watch.automatic)
+                Text("After a minute on 2.4 GHz, NetPulse looks for a faster band. Wi-Fi may briefly disconnect.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Toggle("Show Wi-Fi alerts", isOn: $watch.alerts)
+                if !monitor.locationAuthorized {
+                    Button("Allow Location to identify home Wi-Fi") {
+                        monitor.requestOrOpenLocationSettings()
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .toggleStyle(.switch)
+        .frame(width: 440, height: 360)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            login = SMAppService.mainApp.status
+        }
     }
 }

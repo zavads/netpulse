@@ -23,6 +23,7 @@ struct NetPulseApp {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
+    private var settingsWindow: NSWindow?
     private var statsWindow: NSWindow?
     private var cancellable: AnyCancellable?
     private var statsObserver: NSObjectProtocol?
@@ -88,6 +89,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             self?.openStats()
         }
 
+        if CommandLine.arguments.contains("--check-layout") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.checkLayout() }
+        }
         if CommandLine.arguments.contains("--stats") {
             openStats()
         }
@@ -112,10 +116,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let watch = WiFiWatch.shared
         let radio = m.connection.kind == .wifi ? watch.link : nil
         statusItem?.button?.toolTip = radio?.summary ?? m.connection.kindTitle
-        statusItem?.button?.title = "↓\(pad(Fmt.speedCompact(m.downSpeed))) ↑\(pad(Fmt.speedCompact(m.upSpeed)))"
+        var title = "↓\(pad(Fmt.speedCompact(m.downSpeed))) ↑\(pad(Fmt.speedCompact(m.upSpeed)))"
         if let radio, let band = radio.band {
-            statusItem?.button?.title += "  " + (watch.warning ? "⚠ " : "") + band.rawValue + "G·" + String(radio.channel)
+            title += "  " + (watch.warning ? "⚠ " : "") + band.rawValue + "G·" + String(radio.channel)
         }
+        // Publish one complete title per tick. A shorter intermediate title
+        // moves the status item and the attached popover on every update.
+        if statusItem?.button?.title != title { statusItem?.button?.title = title }
     }
 
     // MARK: - Popover
@@ -135,17 +142,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             return
         }
         if popover.contentViewController == nil {
-            let root = PopoverView().environment(\.locale, Locale(identifier: "en_US")).environmentObject(TrafficMonitor.shared)
+            let root = PopoverView(openSettings: { [weak self] in self?.openSettings() }).environment(\.locale, Locale(identifier: "en_US")).environmentObject(TrafficMonitor.shared)
             popover.contentViewController = NSHostingController(rootView: root)
         }
+        // Keep the anchor fixed even if the channel changes while open.
+        if button.bounds.width > 0 { statusItem?.length = button.bounds.width }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
         NSApp.activate()
     }
 
     func popoverDidClose(_ notification: Notification) {
+        statusItem?.length = NSStatusItem.variableLength
         lastPopoverClose = ProcessInfo.processInfo.systemUptime
         popover.contentViewController = nil
+    }
+
+    // Explicit UI smoke check. Only report geometry, never network identifiers.
+    private func checkLayout() {
+        togglePopover()
+        for tick in 1...6 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(tick)) {
+                guard self.popover.isShown,
+                      let view = self.popover.contentViewController?.view,
+                      let frame = view.window?.frame else { print("Panel closed"); return }
+                print("Panel", tick, frame, "anchor", self.statusItem?.length ?? 0)
+                fflush(stdout)
+                if tick == 6 {
+                    self.openSettings()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                        if let window = self.settingsWindow, window.isVisible,
+                           let size = window.contentView?.bounds.size {
+                            print("Settings", size, "login", SMAppService.mainApp.status == .enabled)
+                            fflush(stdout)
+                            window.close()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func openSettings() {
+        popover.performClose(nil)
+        if settingsWindow == nil {
+            let view = NetPulseSettings().environment(\.locale, Locale(identifier: "en_US"))
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "NetPulse Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.isRestorable = false
+            window.delegate = self
+            window.center()
+            settingsWindow = window
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
     }
 
     // MARK: - Statistics window
@@ -172,7 +224,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func windowWillClose(_ notification: Notification) {
-        guard let w = notification.object as? NSWindow, w === statsWindow else { return }
+        guard let w = notification.object as? NSWindow else { return }
+        if w === settingsWindow { settingsWindow = nil; return }
+        guard w === statsWindow else { return }
         statsWindow?.contentViewController = nil
         statsWindow = nil
     }
