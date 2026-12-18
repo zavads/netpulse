@@ -42,3 +42,10 @@ struct BandPolicy {
         return nil
     }
 }
+
+extension BandPolicy {
+    static func canRecover(home: Bool, band: RadioBand?, enabled: Bool,
+                           restricted: Bool, testing: Bool, traffic: Double) -> Bool {
+        home && band == .low && enabled && !restricted && !testing && traffic < 128 * 1024
+    }
+}

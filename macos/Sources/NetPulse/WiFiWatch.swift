@@ -46,7 +46,7 @@ final class WiFiWatch: ObservableObject {
         }
     }
     private let queue = DispatchQueue(label: "netpulse.wifi", qos: .utility)
-    private var policy = BandPolicy(lastAttempt: UserDefaults.standard.object(forKey: "wifi.last") as? Date)
+    private var policy = BandPolicy(lastAttempt: UserDefaults.standard.object(forKey: "wifi.lastRecovery") as? Date)
     private var timer: Timer?
     private var reading = false
     private let home: String = {
@@ -79,6 +79,15 @@ final class WiFiWatch: ObservableObject {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "home-band", content: content, trigger: nil))
     }
 
+    private func canRecover(_ name: String, _ value: RadioLink?) -> Bool {
+        let monitor = TrafficMonitor.shared
+        let info = monitor.connection
+        return BandPolicy.canRecover(
+            home: !home.isEmpty && value?.ssid == home && info.kind == .wifi && info.interfaceName == name,
+            band: value?.band, enabled: automatic, restricted: info.isExpensive || info.isConstrained,
+            testing: SpeedTester.shared.isRunning, traffic: monitor.downSpeed + monitor.upSpeed)
+    }
+
     func refresh() {
         guard !reading, !busy else { return }
         let info = TrafficMonitor.shared.connection
@@ -91,7 +100,7 @@ final class WiFiWatch: ObservableObject {
                 if value?.ssid != self.link?.ssid || value?.band != self.link?.band { self.message = "" }
                 self.link = value
                 let action = self.policy.observe(home: self.isHome, band: value?.band,
-                    enabled: self.automatic && !SpeedTester.shared.isRunning, now: Date())
+                    enabled: self.canRecover(info.interfaceName, value), now: Date())
                 if action.warn {
                     self.notify("2,4 ГГц, канал \(value?.channel ?? 0). Диапазон может ограничивать скорость. " +
                         (action.retry ? "Ищу 6 или 5 ГГц." : "Можно переключиться в NetPulse."))
@@ -109,21 +118,86 @@ final class WiFiWatch: ObservableObject {
         busy = true
         message = "Ищу подходящую точку доступа…"
         policy.lastAttempt = Date()
-        UserDefaults.standard.set(policy.lastAttempt, forKey: "wifi.last")
+        UserDefaults.standard.set(policy.lastAttempt, forKey: "wifi.lastRecovery")
         queue.async {
             let result = Self.join(name: name, ssid: ssid, current: current, target: target)
-            let after = RadioLink.read(name)
+            let after = Self.waitForLink(name)
             DispatchQueue.main.async {
-                self.busy = false
-                self.link = after
-                self.message = result
-                if target == nil && after?.ssid == ssid && after?.band == .low { self.notify(result) }
-                self.refresh()
+                if target == nil && self.canRecover(name, after) {
+                    self.message = "Через 10 с переподключу Wi-Fi. Для отмены выключите «Авто»."
+                    self.notify(self.message)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+                        self.recover(name)
+                    }
+                } else {
+                    self.finish(after, result, automatic: target == nil)
+                }
             }
         }
     }
 
-    // Never power-cycle the adapter, disassociate first, or read a password.
+    private func finish(_ value: RadioLink?, _ result: String, automatic: Bool) {
+        busy = false
+        link = value
+        message = result
+        if automatic && value?.ssid == home, let band = value?.band {
+            if band != .low { message = "Подключено · " + (value?.summary ?? band.label) }
+            notify(message)
+        }
+        refresh()
+    }
+
+    private static func waitForLink(_ name: String) -> RadioLink? {
+        for _ in 0..<15 {
+            if let value = RadioLink.read(name), value.ssid != nil && value.band != nil { return value }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        return RadioLink.read(name)
+    }
+
+    private func recover(_ name: String) {
+        queue.async {
+            let before = RadioLink.read(name)
+            DispatchQueue.main.async {
+                guard self.canRecover(name, before) else {
+                    self.finish(before, "Переподключение отменено.", automatic: true)
+                    return
+                }
+                self.message = "Переподключаю Wi-Fi…"
+                self.queue.async {
+                    let ok = Self.restartRadio(name, home: self.home)
+                    let after = Self.waitForLink(name)
+                    DispatchQueue.main.async {
+                        self.finish(after, ok ? "После переподключения остались 2,4 ГГц." :
+                            "Не удалось переподключить Wi-Fi. Проверьте соединение.", automatic: true)
+                    }
+                }
+            }
+        }
+    }
+
+    // A separate child restores power even if the menu app exits during the pause.
+    private static func restartRadio(_ name: String, home: String) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", """
+            trap '/usr/sbin/networksetup -setairportpower "$1" on' EXIT
+            trap 'exit 1' HUP INT TERM
+            /usr/sbin/networksetup -setairportpower "$1" off || exit 1
+            /bin/sleep 2
+            /usr/sbin/networksetup -setairportpower "$1" on || exit 1
+            trap - EXIT
+            """, "netpulse", name]
+        guard name.range(of: "^en[0-9]+$", options: .regularExpression) != nil,
+              let live = RadioLink.read(name), live.ssid == home, live.band == .low,
+              UserDefaults.standard.object(forKey: "wifi.auto") as? Bool != false else { return false }
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch { return false }
+    }
+
     private static func join(name: String, ssid: String, current: RadioBand, target: RadioBand?) -> String {
         guard let wifi = CWWiFiClient.shared().interface(withName: name),
               wifi.ssid() == ssid, let ch = wifi.wlanChannel(), RadioLink.bandOf(ch) == current
@@ -174,7 +248,7 @@ struct WiFiPanel: View {
                 } else if watch.isHome {
                     HStack {
                         Toggle("Авто", isOn: $watch.automatic).toggleStyle(.switch)
-                            .help("После минуты на 2,4 ГГц искать 6 или 5 ГГц. Возможен краткий разрыв связи.")
+                            .help("Через минуту на 2,4 ГГц искать 6 или 5 ГГц. При неудаче выключить и включить Wi-Fi. Связь ненадолго прервётся.")
                         Toggle("Оповещения", isOn: $watch.alerts).toggleStyle(.checkbox)
                         Spacer()
                         Menu("Перейти") {

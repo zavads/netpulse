@@ -21,3 +21,17 @@ precondition(BandPolicy.preferred([(.five,-39),(.six,-87)],target:.six) == nil)
 precondition(BandPolicy.preferred([(.low,-30)],target:nil) == nil)
 precondition(BandPolicy.preferred([(.five,-48),(.six,-53)],target:.five) == 0)
 print("BandPolicy checks passed")
+
+func recover(_ band: RadioBand? = .low, home: Bool = true, enabled: Bool = true,
+             restricted: Bool = false, testing: Bool = false, traffic: Double = 0) -> Bool {
+    BandPolicy.canRecover(home: home, band: band, enabled: enabled,
+                          restricted: restricted, testing: testing, traffic: traffic)
+}
+precondition(recover() && !recover(nil) && !recover(.five) && !recover(.six))
+precondition(!recover(home: false) && !recover(enabled: false))
+precondition(!recover(restricted: true) && !recover(testing: true) && !recover(traffic: 131072))
+policy = BandPolicy()
+for t in stride(from: 0.0, through: 3600, by: 15) {
+    precondition(tick(t).1 == (t == 60))
+}
+print("Recovery guards passed")
