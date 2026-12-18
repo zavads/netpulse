@@ -286,12 +286,14 @@ struct SpeedTestStatsView: View {
 
     private static let rowDate: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
         f.setLocalizedDateFormatFromTemplate("dMMMjmm")
         return f
     }()
 
     private static let csvDate: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
         f.dateFormat = "yyyy-MM-dd HH:mm:ss"
         return f
     }()

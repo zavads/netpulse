@@ -8,12 +8,15 @@ extension Notification.Name {
     static let statsDidReset = Notification.Name("netpulse.statsDidReset")
 }
 
+// An AppKit menu-bar app has no implicit SwiftUI Settings window to restore.
 @main
-struct NetPulseApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-
-    var body: some Scene {
-        Settings { EmptyView() }
+struct NetPulseApp {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
     }
 }
 
@@ -33,7 +36,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         NSApp.setActivationPolicy(.accessory)
 
-        // Respect the existing login preference. The menu can change it explicitly.
+        // One explicit deployment request. Later launches respect the user's toggle.
+        if CommandLine.arguments.contains("--enable-login") {
+            let service = SMAppService.mainApp
+            if service.status == .notRegistered {
+                do { try service.register() }
+                catch { NSLog("Login registration failed: %@", String(describing: error)) }
+            }
+            let result: String
+            switch service.status {
+            case .enabled: result = "enabled"
+            case .requiresApproval: result = "requiresApproval"
+            case .notRegistered: result = "notRegistered"
+            case .notFound: result = "notFound"
+            @unknown default: result = "unknown"
+            }
+            UserDefaults.standard.set(result, forKey: "lastLoginRegistration")
+        }
+
         // On notched MacBooks an overcrowded menu bar hides new items;
         // ask for a spot near the right edge (points from the right screen edge).
         let posKey = "NSStatusItem Preferred Position NetPulse"
@@ -73,6 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag && !popover.isShown { togglePopover() }
+        return false
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         TrafficMonitor.shared.flushAndSaveSync()
     }
@@ -110,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             return
         }
         if popover.contentViewController == nil {
-            let root = PopoverView().environmentObject(TrafficMonitor.shared)
+            let root = PopoverView().environment(\.locale, Locale(identifier: "en_US")).environmentObject(TrafficMonitor.shared)
             popover.contentViewController = NSHostingController(rootView: root)
         }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -133,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             NSApp.activate()
             return
         }
-        let host = NSHostingController(rootView: StatsView())
+        let host = NSHostingController(rootView: StatsView().environment(\.locale, Locale(identifier: "en_US")))
         let w = NSWindow(contentViewController: host)
         w.title = "NetPulse — Statistics"
         w.styleMask = [.titled, .closable, .miniaturizable, .resizable]

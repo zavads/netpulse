@@ -24,7 +24,7 @@ struct PopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            if monitor.connection.kind == .wifi { WiFiPanel() }
+            WiFiPanel()
             speedCards
             chartSection
             usageGrid

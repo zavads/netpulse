@@ -17,10 +17,10 @@ struct RadioLink: Equatable {
         }
     }
 
-    static func read(_ name: String) -> RadioLink? {
+    static func read(_ name: String, readSSID: Bool = true) -> RadioLink? {
         guard let wifi = CWWiFiClient.shared().interface(withName: name),
               let ch = wifi.wlanChannel(), ch.channelNumber > 0 else { return nil }
-        return RadioLink(ssid: wifi.ssid(), band: bandOf(ch), channel: ch.channelNumber,
+        return RadioLink(ssid: readSSID ? wifi.ssid() : nil, band: bandOf(ch), channel: ch.channelNumber,
                          rate: Int(wifi.transmitRate()))
     }
 
@@ -54,7 +54,8 @@ final class WiFiWatch: ObservableObject {
             .appendingPathComponent("Library/Application Support/NetPulse/home-ssid.txt")
         return (try? String(contentsOf: url, encoding: .utf8))?.trimmingCharacters(in: .newlines) ?? ""
     }()
-    var isHome: Bool { !home.isEmpty && link?.ssid == home && TrafficMonitor.shared.connection.kind == .wifi }
+    var configured: Bool { !home.isEmpty }
+    var isHome: Bool { TrafficMonitor.shared.locationAuthorized && !home.isEmpty && link?.ssid == home && TrafficMonitor.shared.connection.kind == .wifi }
     var warning: Bool { isHome && link?.band == .low }
 
     func start() {
@@ -73,7 +74,7 @@ final class WiFiWatch: ObservableObject {
     private func notify(_ body: String) {
         guard alerts else { return }
         let content = UNMutableNotificationContent()
-        content.title = "NetPulse · Домашний Wi-Fi"
+        content.title = "NetPulse · Home Wi-Fi"
         content.body = body
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "home-band", content: content, trigger: nil))
@@ -83,7 +84,7 @@ final class WiFiWatch: ObservableObject {
         let monitor = TrafficMonitor.shared
         let info = monitor.connection
         return BandPolicy.canRecover(
-            home: !home.isEmpty && value?.ssid == home && info.kind == .wifi && info.interfaceName == name,
+            home: monitor.locationAuthorized && !home.isEmpty && value?.ssid == home && info.kind == .wifi && info.interfaceName == name,
             band: value?.band, enabled: automatic, restricted: info.isExpensive || info.isConstrained,
             testing: SpeedTester.shared.isRunning, traffic: monitor.downSpeed + monitor.upSpeed)
     }
@@ -91,19 +92,28 @@ final class WiFiWatch: ObservableObject {
     func refresh() {
         guard !reading, !busy else { return }
         let info = TrafficMonitor.shared.connection
+        let authorized = TrafficMonitor.shared.locationAuthorized
         reading = true
         queue.async {
-            let value = info.kind == .wifi ? RadioLink.read(info.interfaceName) : nil
+            // Show a secondary Wi-Fi link on Ethernet without enabling band changes.
+            let name = info.kind == .wifi ? info.interfaceName :
+                CWWiFiClient.shared().interface()?.interfaceName
+            let value = name.flatMap { RadioLink.read($0, readSSID: authorized && info.kind == .wifi) }
             DispatchQueue.main.async {
                 self.reading = false
-                guard !self.busy, info == TrafficMonitor.shared.connection else { return }
+                guard !self.busy else { return }
+                guard info == TrafficMonitor.shared.connection,
+                      authorized == TrafficMonitor.shared.locationAuthorized else {
+                    self.refresh()
+                    return
+                }
                 if value?.ssid != self.link?.ssid || value?.band != self.link?.band { self.message = "" }
                 self.link = value
                 let action = self.policy.observe(home: self.isHome, band: value?.band,
                     enabled: self.canRecover(info.interfaceName, value), now: Date())
                 if action.warn {
-                    self.notify("2,4 ГГц, канал \(value?.channel ?? 0). Диапазон может ограничивать скорость. " +
-                        (action.retry ? "Ищу 6 или 5 ГГц." : "Можно переключиться в NetPulse."))
+                    self.notify("2.4 GHz on channel \(value?.channel ?? 0) may limit your speed. " +
+                        (action.retry ? "Looking for 6 or 5 GHz." : "You can switch bands in NetPulse."))
                 }
                 if action.retry { self.switchBand(nil) }
             }
@@ -116,7 +126,7 @@ final class WiFiWatch: ObservableObject {
         let name = TrafficMonitor.shared.connection.interfaceName
         let ssid = home
         busy = true
-        message = "Ищу подходящую точку доступа…"
+        message = "Looking for a suitable access point…"
         policy.lastAttempt = Date()
         UserDefaults.standard.set(policy.lastAttempt, forKey: "wifi.lastRecovery")
         queue.async {
@@ -124,7 +134,7 @@ final class WiFiWatch: ObservableObject {
             let after = Self.waitForLink(name)
             DispatchQueue.main.async {
                 if target == nil && self.canRecover(name, after) {
-                    self.message = "Через 10 с переподключу Wi-Fi. Для отмены выключите «Авто»."
+                    self.message = "Reconnecting Wi-Fi in 10 seconds. Turn off Auto to cancel."
                     self.notify(self.message)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
                         self.recover(name)
@@ -141,7 +151,7 @@ final class WiFiWatch: ObservableObject {
         link = value
         message = result
         if automatic && value?.ssid == home, let band = value?.band {
-            if band != .low { message = "Подключено · " + (value?.summary ?? band.label) }
+            if band != .low { message = "Connected · " + (value?.summary ?? band.label) }
             notify(message)
         }
         refresh()
@@ -160,16 +170,16 @@ final class WiFiWatch: ObservableObject {
             let before = RadioLink.read(name)
             DispatchQueue.main.async {
                 guard self.canRecover(name, before) else {
-                    self.finish(before, "Переподключение отменено.", automatic: true)
+                    self.finish(before, "Reconnection canceled.", automatic: true)
                     return
                 }
-                self.message = "Переподключаю Wi-Fi…"
+                self.message = "Reconnecting Wi-Fi…"
                 self.queue.async {
                     let ok = Self.restartRadio(name, home: self.home)
                     let after = Self.waitForLink(name)
                     DispatchQueue.main.async {
-                        self.finish(after, ok ? "После переподключения остались 2,4 ГГц." :
-                            "Не удалось переподключить Wi-Fi. Проверьте соединение.", automatic: true)
+                        self.finish(after, ok ? "Still on 2.4 GHz after reconnecting." :
+                            "Could not reconnect to Wi-Fi. Check your connection.", automatic: true)
                     }
                 }
             }
@@ -201,7 +211,7 @@ final class WiFiWatch: ObservableObject {
     private static func join(name: String, ssid: String, current: RadioBand, target: RadioBand?) -> String {
         guard let wifi = CWWiFiClient.shared().interface(withName: name),
               wifi.ssid() == ssid, let ch = wifi.wlanChannel(), RadioLink.bandOf(ch) == current
-        else { return "Подключение изменилось. Попытка отменена." }
+        else { return "Connection changed. Switch canceled." }
         do {
             let networks = try wifi.scanForNetworks(withSSID: Data(ssid.utf8))
             let candidates = networks.compactMap { network -> (CWNetwork, RadioBand, Int)? in
@@ -213,60 +223,74 @@ final class WiFiWatch: ObservableObject {
                 return (network, band, network.rssiValue)
             }
             guard let index = BandPolicy.preferred(candidates.map { ($0.1, $0.2) }, target: target)
-            else { return "Нет подходящей точки с устойчивым сигналом. Связь сохранена." }
+            else { return "No suitable signal found. Staying connected." }
             let chosen = candidates[index]
             guard wifi.ssid() == ssid, let before = wifi.wlanChannel(), RadioLink.bandOf(before) == current
-            else { return "Сеть уже изменилась. Попытка отменена." }
+            else { return "Network changed. Switch canceled." }
             try wifi.associate(to: chosen.0, password: nil)
             for _ in 0..<6 {
                 if wifi.ssid() == ssid, let actual = wifi.wlanChannel(), RadioLink.bandOf(actual) == chosen.1 {
-                    return "Подключено · \(chosen.1.label) · канал \(actual.channelNumber)"
+                    return "Connected · \(chosen.1.label) · channel \(actual.channelNumber)"
                 }
                 Thread.sleep(forTimeInterval: 1)
             }
-            return "macOS не подтвердила переход на \(chosen.1.label)."
-        } catch { return "Не удалось сменить диапазон (\((error as NSError).code)). Проверьте доступ к Wi-Fi." }
+            return "macOS did not confirm the switch to \(chosen.1.label)."
+        } catch { return "Could not switch bands (\((error as NSError).code)). Check Wi-Fi access." }
     }
 }
 
 struct WiFiPanel: View {
-    @ObservedObject var watch = WiFiWatch.shared
+    @EnvironmentObject private var monitor: TrafficMonitor
+    @ObservedObject private var watch = WiFiWatch.shared
+    @ObservedObject private var tester = SpeedTester.shared
+
+    private var status: String? {
+        switch monitor.connection.kind {
+        case .wired: return "Ethernet is active. Band switching is paused."
+        case .wifi: break
+        default: return "Band switching requires an active home Wi-Fi connection."
+        }
+        if !watch.configured { return "Home Wi-Fi has not been configured." }
+        if !monitor.locationAuthorized { return "Allow Location access above to identify home Wi-Fi." }
+        guard let link = watch.link else { return "Checking the Wi-Fi channel…" }
+        if link.ssid == nil || link.ssid == "<redacted>" { return "Wi-Fi network name unavailable." }
+        if !watch.isHome { return "Band switching is only available on home Wi-Fi." }
+        if watch.warning { return "2.4 GHz may limit your speed." }
+        return nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let link = watch.link {
-                HStack {
-                    Image(systemName: watch.warning ? "exclamationmark.triangle.fill" : "wifi")
-                        .foregroundStyle(watch.warning ? Color.orange : .blue)
-                    Text(link.summary).monospacedDigit().fontWeight(.medium)
-                    Spacer()
-                    if watch.busy { ProgressView().controlSize(.small) }
-                }
-                .help("PHY — скорость радиосвязи с точкой доступа. Для проверки интернета запустите Speed Test.")
-                if link.ssid == nil || link.ssid == "<redacted>" {
-                    Text("Разрешите NetPulse геолокацию для распознавания домашней сети.").foregroundStyle(.secondary)
-                } else if watch.isHome {
-                    HStack {
-                        Toggle("Авто", isOn: $watch.automatic).toggleStyle(.switch)
-                            .help("Через минуту на 2,4 ГГц искать 6 или 5 ГГц. При неудаче выключить и включить Wi-Fi. Связь ненадолго прервётся.")
-                        Toggle("Оповещения", isOn: $watch.alerts).toggleStyle(.checkbox)
-                        Spacer()
-                        Menu("Перейти") {
-                            ForEach([RadioBand.six, .five], id: \.self) { band in
-                                Button(band.label) { watch.switchBand(band) }.disabled(link.band == band)
-                            }
-                        }.fixedSize().disabled(watch.busy || SpeedTester.shared.isRunning || link.band == nil)
-                        .help("Попробовать сменить диапазон домашней сети. Связь может ненадолго прерваться.")
-                    }.controlSize(.small)
-                    if watch.warning {
-                        Text("2,4 ГГц может ограничивать скорость").foregroundStyle(.orange)
+            HStack {
+                Image(systemName: watch.warning ? "exclamationmark.triangle.fill" : "wifi")
+                    .foregroundStyle(watch.warning ? Color.orange : .blue)
+                Text(watch.link?.summary ?? "Wi-Fi · No channel detected")
+                    .monospacedDigit().fontWeight(.medium)
+                Spacer()
+                if watch.busy { ProgressView().controlSize(.small) }
+            }
+            .help("PHY is the link speed to the access point. Run Speed Test to measure internet speed.")
+            HStack {
+                Toggle("Auto", isOn: $watch.automatic).toggleStyle(.switch)
+                    .help("After a minute on 2.4 GHz, look for 6 or 5 GHz. If needed, briefly turn Wi-Fi off and on.")
+                Toggle("Alerts", isOn: $watch.alerts).toggleStyle(.checkbox)
+                    .help("Show notifications about your home Wi-Fi band.")
+                Spacer()
+                Menu("Switch to") {
+                    ForEach([RadioBand.six, .five], id: \.self) { band in
+                        Button(band.label) { watch.switchBand(band) }.disabled(watch.link?.band == band)
                     }
-                    if watch.alerts && watch.notificationsBlocked {
-                        Text("Уведомления NetPulse отключены в macOS").foregroundStyle(.orange)
-                    }
-                    if !watch.message.isEmpty { Text(watch.message).foregroundStyle(.secondary) }
-                }
-            } else { Text("Проверяю канал Wi-Fi…").foregroundStyle(.secondary) }
+                }.fixedSize()
+                    .disabled(!watch.isHome || watch.busy || tester.isRunning || watch.link?.band == nil)
+                    .help("Switch the home Wi-Fi band. This may briefly interrupt your connection.")
+            }.controlSize(.small)
+            if let status {
+                Text(status).foregroundStyle(watch.warning ? Color.orange : Color.secondary)
+            }
+            if watch.alerts && watch.notificationsBlocked {
+                Text("NetPulse notifications are disabled in macOS.").foregroundStyle(.orange)
+            }
+            if watch.isHome && !watch.message.isEmpty { Text(watch.message).foregroundStyle(.secondary) }
         }
         .font(.caption).fixedSize(horizontal: false, vertical: true)
         .padding(10).background(.blue.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))

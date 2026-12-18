@@ -84,6 +84,7 @@ struct ConnectionInfo: Equatable {
 final class ConnectionMonitor: NSObject, CLLocationManagerDelegate {
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "netpulse.path")
+    private var mayReadSSID = false // Access only on the path monitor queue.
     private var locationManager: CLLocationManager?
     /// Touched only on `queue`.
     private var hasReceivedPathUpdate = false
@@ -101,16 +102,15 @@ final class ConnectionMonitor: NSObject, CLLocationManagerDelegate {
             let lm = CLLocationManager()
             lm.delegate = self
             self.locationManager = lm
-            self.onLocationAuthChange?(Self.isAuthorized(lm.authorizationStatus))
-            if lm.authorizationStatus == .notDetermined {
-                lm.requestWhenInUseAuthorization()
-            }
+            // Only a user click may trigger a system permission prompt.
+            self.locationManagerDidChangeAuthorization(lm)
         }
         monitor.pathUpdateHandler = { [weak self] path in
             self?.hasReceivedPathUpdate = true
-            let info = Self.info(from: path)
+            guard let self else { return }
+            let info = Self.info(from: path, readSSID: self.mayReadSSID)
             DispatchQueue.main.async {
-                self?.onChange?(info)
+                self.onChange?(info)
             }
         }
         monitor.start(queue: queue)
@@ -122,7 +122,7 @@ final class ConnectionMonitor: NSObject, CLLocationManagerDelegate {
     func refresh() {
         queue.async { [weak self] in
             guard let self = self, self.hasReceivedPathUpdate else { return }
-            let info = Self.info(from: self.monitor.currentPath)
+            let info = Self.info(from: self.monitor.currentPath, readSSID: self.mayReadSSID)
             DispatchQueue.main.async {
                 self.onChange?(info)
             }
@@ -131,6 +131,7 @@ final class ConnectionMonitor: NSObject, CLLocationManagerDelegate {
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let ok = Self.isAuthorized(manager.authorizationStatus)
+        queue.async { [weak self] in self?.mayReadSSID = ok }
         DispatchQueue.main.async { [weak self] in
             self?.onLocationAuthChange?(ok)
         }
@@ -154,7 +155,7 @@ final class ConnectionMonitor: NSObject, CLLocationManagerDelegate {
         monitor.cancel()
     }
 
-    private static func info(from path: NWPath) -> ConnectionInfo {
+    private static func info(from path: NWPath, readSSID: Bool) -> ConnectionInfo {
         var info = ConnectionInfo()
         guard path.status == .satisfied else {
             return info
@@ -174,7 +175,7 @@ final class ConnectionMonitor: NSObject, CLLocationManagerDelegate {
 
         if usesWifi {
             info.kind = .wifi
-            info.name = wifiSSID(interface: info.interfaceName) ?? displayName ?? "Wi-Fi"
+            info.name = (readSSID ? wifiSSID(interface: info.interfaceName) : nil) ?? displayName ?? "Wi-Fi"
         } else if usesCellular {
             info.kind = .cellular
             info.name = displayName ?? "Cellular"

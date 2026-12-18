@@ -332,30 +332,35 @@ struct StatsView: View {
 
     private static let dayTitleFormatter: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
         f.setLocalizedDateFormatFromTemplate("EEEdMMM")
         return f
     }()
 
     private static let longDayFormatter: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
         f.setLocalizedDateFormatFromTemplate("EEEEdMMMMyyyy")
         return f
     }()
 
     private static let hourFormatter: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
         f.setLocalizedDateFormatFromTemplate("jmm")
         return f
     }()
 
     private static let csvDateFormatter: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
 
     private static let csvHourFormatter: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
         f.dateFormat = "HH:mm"
         return f
     }()

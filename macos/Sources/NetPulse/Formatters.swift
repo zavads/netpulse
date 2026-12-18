@@ -8,12 +8,14 @@ enum Fmt {
     // Cached formatters — DateFormatter construction is expensive.
     private static let hhmm: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
         f.setLocalizedDateFormatFromTemplate("HHmm")
         return f
     }()
 
     private static let shortDate: DateFormatter = {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
         f.setLocalizedDateFormatFromTemplate("dMMMyyyy")
         return f
     }()

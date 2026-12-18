@@ -38,7 +38,7 @@ final class TrafficMonitor: ObservableObject {
     @Published private(set) var downSpeed: Double = 0   // bytes/sec, normalized by real elapsed time
     @Published private(set) var upSpeed: Double = 0
     @Published private(set) var connection = ConnectionInfo()
-    @Published private(set) var locationAuthorized: Bool = true
+    @Published private(set) var locationAuthorized: Bool = false
     /// Interval samples for the last hour (bytes + duration).
     @Published private(set) var secondSamples: [SpeedSample] = []
     /// Per-minute buckets for the last 24 hours.
