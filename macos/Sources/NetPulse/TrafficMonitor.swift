@@ -68,6 +68,7 @@ final class TrafficMonitor: ObservableObject {
         loadHistory()
         connectionMonitor.onChange = { [weak self] info in
             self?.connection = info
+            WiFiWatch.shared.refresh()
         }
         connectionMonitor.start()
         lastPerIf = NetStats.perInterface()

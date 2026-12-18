@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             button.action = #selector(togglePopover)
         }
         statusItem = item
+        WiFiWatch.shared.start()
 
         popover.behavior = .transient
         popover.delegate = self
@@ -75,7 +76,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func updateTitle() {
         let m = TrafficMonitor.shared
+        let watch = WiFiWatch.shared
+        let radio = m.connection.kind == .wifi ? watch.link : nil
+        statusItem?.button?.toolTip = radio?.summary ?? m.connection.kindTitle
         statusItem?.button?.title = "↓\(pad(Fmt.speedCompact(m.downSpeed))) ↑\(pad(Fmt.speedCompact(m.upSpeed)))"
+        if let radio, let band = radio.band {
+            statusItem?.button?.title += "  " + (watch.warning ? "⚠ " : "") + band.rawValue + "G·" + String(radio.channel)
+        }
     }
 
     // MARK: - Popover
@@ -137,3 +144,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         statsWindow = nil
     }
 }
+
+// Use the property wrapper on toolchains without the SwiftUI State macro plugin.
+typealias ViewState<Value> = SwiftUI.State<Value>

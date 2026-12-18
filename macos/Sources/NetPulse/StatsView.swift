@@ -22,8 +22,8 @@ struct DayStat: Identifiable {
 
 struct StatsView: View {
     @EnvironmentObject var monitor: TrafficMonitor
-    @State private var selectedDay: Date?
-    @State private var section = 0   // 0 = traffic, 1 = speed tests
+    @ViewState private var selectedDay: Date?
+    @ViewState private var section = 0   // 0 = traffic, 1 = speed tests
 
     private let downColor = Color.blue
     private let upColor = Color.green

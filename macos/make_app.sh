@@ -1,13 +1,13 @@
 #!/bin/zsh
-# Builds a universal (Apple Silicon + Intel) NetPulse.app into ~/Applications.
+# Builds a native NetPulse.app into ~/Applications.
 set -e
 cd "$(dirname "$0")"
 
-swift build -c release --arch arm64 --arch x86_64
-BIN=".build/apple/Products/Release/NetPulse"
+swift build --disable-sandbox -c release -debug-info-format none
+BIN=".build/release/NetPulse"
 APP="$HOME/Applications/NetPulse.app"
 
-rm -rf "$APP"
+if [[ -e "$APP" ]]; then mv "$APP" ".build/NetPulse-$(date +%s).app"; fi
 mkdir -p "$APP/Contents/MacOS"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -17,8 +17,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>NetPulse</string>
     <key>CFBundleDisplayName</key><string>NetPulse</string>
     <key>CFBundleIdentifier</key><string>com.zavads.netpulse</string>
-    <key>CFBundleVersion</key><string>1.1</string>
-    <key>CFBundleShortVersionString</key><string>1.1</string>
+    <key>CFBundleVersion</key><string>1.2</string>
+    <key>CFBundleShortVersionString</key><string>1.2</string>
     <key>CFBundleExecutable</key><string>NetPulse</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -30,5 +30,6 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 cp "$BIN" "$APP/Contents/MacOS/NetPulse"
-codesign --force -s - "$APP" 2>/dev/null || true
+codesign --force -s - "$APP"
+codesign --verify --strict "$APP"
 echo "Готово: $APP"

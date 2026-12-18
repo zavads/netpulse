@@ -14,7 +14,7 @@
 | iPhone/iPad | ⛔ | iOS не позволяет постоянный мониторинг трафика |
 
 - `desktop-go/` — Windows/Linux версия (Go, без зависимостей)
-- `macos/` — нативное приложение для macOS (Swift) — будет добавлено
+- `macos/` — нативное приложение для macOS (Swift) · [История разработки Wi-Fi и проверка сборки](docs/NETPULSE-WIFI-2026-12-17.md)
 - `android/` — приложение для Android (Kotlin) — в работе
 
 Сделано в Claude Cowork, август 2026.

@@ -12,9 +12,9 @@ enum ChartRange: String, CaseIterable, Identifiable {
 
 struct PopoverView: View {
     @EnvironmentObject var monitor: TrafficMonitor
-    @State private var range: ChartRange = .fiveMin
+    @ViewState private var range: ChartRange = .fiveMin
     @ObservedObject private var tester = SpeedTester.shared
-    @State private var meteredConfirm = false
+    @ViewState private var meteredConfirm = false
 
     private let downColor = Color.blue
     private let upColor = Color.green
@@ -22,6 +22,7 @@ struct PopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            if monitor.connection.kind == .wifi { WiFiPanel() }
             speedCards
             chartSection
             usageGrid
