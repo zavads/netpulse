@@ -4,7 +4,7 @@ set -e
 cd "$(dirname "$0")"
 
 swift build --disable-sandbox -c release -debug-info-format none
-BIN=".build/release/NetPulse"
+BIN="$(swift build --disable-sandbox -c release -debug-info-format none --show-bin-path)/NetPulse"
 APP="$HOME/Applications/NetPulse.app"
 
 if [[ -e "$APP" ]]; then mv "$APP" ".build/NetPulse-$(date +%s).app"; fi
@@ -17,8 +17,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>NetPulse</string>
     <key>CFBundleDisplayName</key><string>NetPulse</string>
     <key>CFBundleIdentifier</key><string>com.zavads.netpulse</string>
-    <key>CFBundleVersion</key><string>1.2</string>
-    <key>CFBundleShortVersionString</key><string>1.2</string>
+    <key>CFBundleVersion</key><string>1.7</string>
+    <key>CFBundleShortVersionString</key><string>1.7</string>
     <key>CFBundleExecutable</key><string>NetPulse</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>

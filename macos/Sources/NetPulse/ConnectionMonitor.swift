@@ -3,6 +3,7 @@ import Network
 import CoreWLAN
 import CoreLocation
 import SystemConfiguration
+import AppKit
 
 struct ConnectionInfo: Equatable {
     enum Kind: Equatable {
@@ -87,6 +88,11 @@ final class ConnectionMonitor: NSObject, CLLocationManagerDelegate {
     /// Touched only on `queue`.
     private var hasReceivedPathUpdate = false
     var onChange: ((ConnectionInfo) -> Void)?
+    var onLocationAuthChange: ((Bool) -> Void)?
+
+    private static func isAuthorized(_ status: CLAuthorizationStatus) -> Bool {
+        status == .authorizedAlways || status == .authorized
+    }
 
     func start() {
         // macOS reveals the Wi-Fi SSID only to apps with Location permission.
@@ -95,6 +101,7 @@ final class ConnectionMonitor: NSObject, CLLocationManagerDelegate {
             let lm = CLLocationManager()
             lm.delegate = self
             self.locationManager = lm
+            self.onLocationAuthChange?(Self.isAuthorized(lm.authorizationStatus))
             if lm.authorizationStatus == .notDetermined {
                 lm.requestWhenInUseAuthorization()
             }
@@ -123,7 +130,24 @@ final class ConnectionMonitor: NSObject, CLLocationManagerDelegate {
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let ok = Self.isAuthorized(manager.authorizationStatus)
+        DispatchQueue.main.async { [weak self] in
+            self?.onLocationAuthChange?(ok)
+        }
         refresh()
+    }
+
+    func requestOrOpenLocationSettings() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let lm = self.locationManager ?? CLLocationManager()
+            if lm.authorizationStatus == .notDetermined {
+                NSApp.activate(ignoringOtherApps: true)
+                lm.requestWhenInUseAuthorization()
+            } else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+                NSWorkspace.shared.open(url)
+            }
+        }
     }
 
     func stop() {

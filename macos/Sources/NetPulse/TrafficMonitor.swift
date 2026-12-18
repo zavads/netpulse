@@ -38,6 +38,7 @@ final class TrafficMonitor: ObservableObject {
     @Published private(set) var downSpeed: Double = 0   // bytes/sec, normalized by real elapsed time
     @Published private(set) var upSpeed: Double = 0
     @Published private(set) var connection = ConnectionInfo()
+    @Published private(set) var locationAuthorized: Bool = true
     /// Interval samples for the last hour (bytes + duration).
     @Published private(set) var secondSamples: [SpeedSample] = []
     /// Per-minute buckets for the last 24 hours.
@@ -70,6 +71,9 @@ final class TrafficMonitor: ObservableObject {
             self?.connection = info
             WiFiWatch.shared.refresh()
         }
+        connectionMonitor.onLocationAuthChange = { [weak self] ok in
+            self?.locationAuthorized = ok
+        }
         connectionMonitor.start()
         lastPerIf = NetStats.perInterface()
         lastTickTime = Date()
@@ -90,6 +94,10 @@ final class TrafficMonitor: ObservableObject {
         nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.rebaseline()
         }
+    }
+
+    func requestOrOpenLocationSettings() {
+        connectionMonitor.requestOrOpenLocationSettings()
     }
 
     private func rebaseline() {
@@ -280,6 +288,7 @@ final class TrafficMonitor: ObservableObject {
         trackingSince = Date()
         saveHours()
         saveRecent()
+        NotificationCenter.default.post(name: .statsDidReset, object: nil)
     }
 
     // MARK: - Persistence

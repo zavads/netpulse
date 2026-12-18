@@ -1,9 +1,11 @@
 import SwiftUI
 import AppKit
 import Combine
+import ServiceManagement
 
 extension Notification.Name {
     static let openStatsWindow = Notification.Name("netpulse.openStatsWindow")
+    static let statsDidReset = Notification.Name("netpulse.statsDidReset")
 }
 
 @main
@@ -24,8 +26,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var lastPopoverClose: TimeInterval = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let bid = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: bid).count > 1 {
+            NSApp.terminate(nil)
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
 
+        // Respect the existing login preference. The menu can change it explicitly.
         // On notched MacBooks an overcrowded menu bar hides new items;
         // ask for a spot near the right edge (points from the right screen edge).
         let posKey = "NSStatusItem Preferred Position NetPulse"
@@ -125,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             NSApp.activate()
             return
         }
-        let host = NSHostingController(rootView: StatsView().environmentObject(TrafficMonitor.shared))
+        let host = NSHostingController(rootView: StatsView())
         let w = NSWindow(contentViewController: host)
         w.title = "NetPulse — Statistics"
         w.styleMask = [.titled, .closable, .miniaturizable, .resizable]

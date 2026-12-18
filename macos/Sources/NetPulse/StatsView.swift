@@ -1,6 +1,7 @@
 import SwiftUI
 import Charts
 import AppKit
+import Combine
 import UniformTypeIdentifiers
 
 struct NetShare: Identifiable {
@@ -21,16 +22,19 @@ struct DayStat: Identifiable {
 }
 
 struct StatsView: View {
-    @EnvironmentObject var monitor: TrafficMonitor
+    @ViewState private var allBuckets: [NetBucket] = []
+    @ViewState private var trackingSince: Date = TrafficMonitor.shared.trackingSince
     @ViewState private var selectedDay: Date?
     @ViewState private var section = 0   // 0 = traffic, 1 = speed tests
+    private let refreshTimer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
     private let downColor = Color.blue
     private let upColor = Color.green
 
     var body: some View {
-        // Everything below is derived from ONE snapshot per render.
-        let all = monitor.allHourBuckets()
+        // Everything below is derived from ONE snapshot per render (refreshed every 10s,
+        // not every 1s tick, to avoid recomputing 400 days of buckets continuously).
+        let all = allBuckets
         let stats = Self.dayStats(from: all)
 
         VStack(alignment: .leading, spacing: 12) {
@@ -70,8 +74,21 @@ struct StatsView: View {
         .padding(16)
         .frame(minWidth: 720, minHeight: 600)
         .onAppear {
-            if selectedDay == nil { selectedDay = stats.first?.day }
+            refreshSnapshot()
+            if selectedDay == nil { selectedDay = Self.dayStats(from: allBuckets).first?.day }
         }
+        .onReceive(refreshTimer) { _ in
+            refreshSnapshot()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .statsDidReset)) { _ in
+            refreshSnapshot()
+            selectedDay = nil
+        }
+    }
+
+    private func refreshSnapshot() {
+        allBuckets = TrafficMonitor.shared.allHourBuckets()
+        trackingSince = TrafficMonitor.shared.trackingSince
     }
 
     private var emptyState: some View {
@@ -132,7 +149,7 @@ struct StatsView: View {
         let avg = stats.isEmpty ? 0 : total / Double(stats.count)
 
         return VStack(alignment: .leading, spacing: 6) {
-            Text("All time — since \(Fmt.sinceLabel(monitor.trackingSince))")
+            Text("All time — since \(Fmt.sinceLabel(trackingSince))")
                 .font(.headline)
             HStack(spacing: 10) {
                 statTile(title: "Total",

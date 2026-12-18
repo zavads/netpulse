@@ -1,6 +1,7 @@
 import SwiftUI
 import Charts
 import AppKit
+import ServiceManagement
 
 enum ChartRange: String, CaseIterable, Identifiable {
     case fiveMin = "5 min"
@@ -15,6 +16,7 @@ struct PopoverView: View {
     @ViewState private var range: ChartRange = .fiveMin
     @ObservedObject private var tester = SpeedTester.shared
     @ViewState private var meteredConfirm = false
+    @ViewState private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     private let downColor = Color.blue
     private let upColor = Color.green
@@ -68,12 +70,26 @@ struct PopoverView: View {
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
+                if monitor.connection.kind == .wifi && !monitor.locationAuthorized {
+                    Button {
+                        monitor.requestOrOpenLocationSettings()
+                    } label: {
+                        Label("Allow Location for Wi-Fi SSID", systemImage: "location.slash")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             Spacer()
             Menu {
                 Button("Statistics…") {
                     NotificationCenter.default.post(name: .openStatsWindow, object: nil)
                 }
+                Toggle("Launch at login", isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { enable in setLaunchAtLogin(enable) }
+                ))
                 Divider()
                 Button("Reset statistics") {
                     monitor.resetStatistics()
@@ -88,7 +104,23 @@ struct PopoverView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            .onAppear {
+                launchAtLogin = (SMAppService.mainApp.status == .enabled)
+            }
         }
+    }
+
+    private func setLaunchAtLogin(_ enable: Bool) {
+        do {
+            if enable {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            // Keep UI aligned with actual OS status if registration fails (e.g. non-bundle debug run).
+        }
+        launchAtLogin = (SMAppService.mainApp.status == .enabled)
     }
 
     private var connectionGradient: [Color] {
@@ -281,7 +313,7 @@ struct PopoverView: View {
     }
 
     private var xAxisDaily: Bool {
-        guard range == .all, let first = monitor.hourBuckets.first?.time else { return false }
+        guard range == .all, let first = monitor.allHourBuckets().first?.time else { return false }
         return Date().timeIntervalSince(first) > 2 * 86400
     }
 
@@ -395,7 +427,7 @@ struct PopoverView: View {
                             .monospacedDigit()
                     case .idle:
                         Text("Speed test").font(.callout)
-                        Text(meteredConfirm ? "Metered connection — press Run again (~150 MB)" : "Measures real link speed (uses ~150 MB)")
+                        Text(meteredConfirm ? "Metered connection — press Run again (high data usage)" : "Measures real link speed (may use 150 MB–2 GB)")
                             .font(.caption2)
                             .foregroundStyle(meteredConfirm ? Color.orange : Color.secondary)
                     case .ping:

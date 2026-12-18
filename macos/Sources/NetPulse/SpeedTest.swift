@@ -28,6 +28,12 @@ final class SpeedTester: NSObject, ObservableObject, URLSessionDataDelegate, URL
 
     // MARK: - Internals
 
+    private let stateLock = NSLock()
+    private func withStateLock<T>(_ body: () -> T) -> T {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return body()
+    }
     private var runTask: Task<Void, Never>?
     private var currentTask: URLSessionTask?
 
@@ -87,9 +93,14 @@ final class SpeedTester: NSObject, ObservableObject, URLSessionDataDelegate, URL
     }
 
     func cancel() {
-        runTask?.cancel()
+        stateLock.lock()
+        let rTask = runTask
         runTask = nil
-        currentTask?.cancel()
+        let cTask = currentTask
+        stateLock.unlock()
+
+        rTask?.cancel()
+        cTask?.cancel()
         DispatchQueue.main.async {
             if self.isRunning { self.phase = .idle }
         }
@@ -119,33 +130,34 @@ final class SpeedTester: NSObject, ObservableObject, URLSessionDataDelegate, URL
                 for i in 1..<pings.count { sum += abs(pings[i] - pings[i - 1]) }
                 jitter = sum / Double(pings.count - 1)
             }
+            let jitterOut = jitter
             await MainActor.run {
                 self.pingMs = best
-                self.jitterMs = jitter
+                self.jitterMs = jitterOut
             }
 
             if Task.isCancelled { return }
             await setPhase(.download)
             let downPinger = loadedPinger()
-            let down = await measureDownload()
+            let (down, downBytes) = await measureDownload()
             downPinger.cancel()
             let downLoaded = await downPinger.value
             await MainActor.run {
                 self.downMbps = down
                 self.loadedDownMs = Self.median(downLoaded)
-                self.dataUsedBytes += Double(self.byteCount)
+                self.dataUsedBytes += Double(downBytes)
             }
 
             if Task.isCancelled { return }
             await setPhase(.upload)
             let upPinger = loadedPinger()
-            let up = await measureUpload()
+            let (up, upBytes) = await measureUpload()
             upPinger.cancel()
             let upLoaded = await upPinger.value
             await MainActor.run {
                 self.upMbps = up
                 self.loadedUpMs = Self.median(upLoaded)
-                self.dataUsedBytes += Double(self.byteCount)
+                self.dataUsedBytes += Double(upBytes)
             }
 
             await MainActor.run {
@@ -211,36 +223,47 @@ final class SpeedTester: NSObject, ObservableObject, URLSessionDataDelegate, URL
         return s.count % 2 == 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2
     }
 
-    private func measureDownload() async -> Double? {
-        byteCount = 0
-        gotFirstByte = false
-        stageCap = 8
-        lastUIUpdate = 0
-        liveUpdate = { [weak self] mbps in self?.downMbps = mbps }
-        stageStart = CFAbsoluteTimeGetCurrent()
+    private func measureDownload() async -> (Double?, Int64) {
+        withStateLock {
+            byteCount = 0
+            gotFirstByte = false
+            stageCap = 8
+            lastUIUpdate = 0
+            liveUpdate = { [weak self] mbps in self?.downMbps = mbps }
+            stageStart = CFAbsoluteTimeGetCurrent()
+        }
 
-        while CFAbsoluteTimeGetCurrent() - stageStart < stageCap, !Task.isCancelled {
-            let before = byteCount
+        while !Task.isCancelled {
+            let (shouldContinue, before) = withStateLock {
+                (CFAbsoluteTimeGetCurrent() - stageStart < stageCap, byteCount)
+            }
+            if !shouldContinue { break }
+
             let reqStart = CFAbsoluteTimeGetCurrent()
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-                continuation = cont
                 let t = session.dataTask(with: downURL)
-                currentTask = t
+                withStateLock {
+                    continuation = cont
+                    currentTask = t
+                }
                 t.resume()
             }
             // A request that ends almost immediately with almost no data means
             // the server is refusing us — stop instead of hammering it.
-            if byteCount - before < 10_000, CFAbsoluteTimeGetCurrent() - reqStart < 0.5 {
+            let delta = withStateLock { byteCount - before }
+            if delta < 10_000, CFAbsoluteTimeGetCurrent() - reqStart < 0.5 {
                 break
             }
         }
-        liveUpdate = nil
-        let elapsed = CFAbsoluteTimeGetCurrent() - stageStart
-        guard elapsed > 1.0, byteCount > 30_000 else { return nil }
-        return Double(byteCount) * 8 / elapsed / 1_000_000
+        let (totalBytes, elapsed) = withStateLock {
+            liveUpdate = nil
+            return (byteCount, CFAbsoluteTimeGetCurrent() - stageStart)
+        }
+        guard elapsed > 1.0, totalBytes > 30_000 else { return (nil, totalBytes) }
+        return (Double(totalBytes) * 8 / elapsed / 1_000_000, totalBytes)
     }
 
-    private func measureUpload() async -> Double? {
+    private func measureUpload() async -> (Double?, Int64) {
         // One reusable 24 MB random buffer, POSTed repeatedly over the same connection.
         let chunkSize = 24 * 1024 * 1024
         var chunk = Data(count: chunkSize)
@@ -249,54 +272,76 @@ final class SpeedTester: NSObject, ObservableObject, URLSessionDataDelegate, URL
                 arc4random_buf(base, chunkSize)
             }
         }
-        byteCount = 0
-        gotFirstByte = false
-        stageCap = 6
-        lastUIUpdate = 0
-        liveUpdate = { [weak self] mbps in self?.upMbps = mbps }
-        stageStart = CFAbsoluteTimeGetCurrent()
+        withStateLock {
+            byteCount = 0
+            gotFirstByte = false
+            stageCap = 6
+            lastUIUpdate = 0
+            liveUpdate = { [weak self] mbps in self?.upMbps = mbps }
+            stageStart = CFAbsoluteTimeGetCurrent()
+        }
 
-        while CFAbsoluteTimeGetCurrent() - stageStart < stageCap, !Task.isCancelled {
+        while !Task.isCancelled {
+            let (shouldContinue, before) = withStateLock {
+                (CFAbsoluteTimeGetCurrent() - stageStart < stageCap, byteCount)
+            }
+            if !shouldContinue { break }
+
             var req = URLRequest(url: upURL)
             req.httpMethod = "POST"
-            let before = byteCount
             let reqStart = CFAbsoluteTimeGetCurrent()
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-                continuation = cont
                 let t = session.uploadTask(with: req, from: chunk)
-                currentTask = t
+                withStateLock {
+                    continuation = cont
+                    currentTask = t
+                }
                 t.resume()
             }
-            if byteCount - before < 10_000, CFAbsoluteTimeGetCurrent() - reqStart < 0.5 {
+            let delta = withStateLock { byteCount - before }
+            if delta < 10_000, CFAbsoluteTimeGetCurrent() - reqStart < 0.5 {
                 break
             }
         }
-        liveUpdate = nil
-        let elapsed = CFAbsoluteTimeGetCurrent() - stageStart
-        guard elapsed > 1.0, byteCount > 30_000 else { return nil }
-        return Double(byteCount) * 8 / elapsed / 1_000_000
+        let (totalBytes, elapsed) = withStateLock {
+            liveUpdate = nil
+            return (byteCount, CFAbsoluteTimeGetCurrent() - stageStart)
+        }
+        guard elapsed > 1.0, totalBytes > 30_000 else { return (nil, totalBytes) }
+        return (Double(totalBytes) * 8 / elapsed / 1_000_000, totalBytes)
     }
 
-    private func pushLiveUpdate() {
+    private func recordBytesAndCheckCap(_ delta: Int64) -> Bool {
         let now = CFAbsoluteTimeGetCurrent()
-        guard now - lastUIUpdate > 0.25 else { return }
-        lastUIUpdate = now
-        let elapsed = max(now - stageStart, 0.05)
-        let mbps = Double(byteCount) * 8 / elapsed / 1_000_000
-        let update = liveUpdate
-        DispatchQueue.main.async { update?(mbps) }
+        var mbpsToPush: Double?
+        var updateClosure: ((Double) -> Void)?
+        var exceeded = false
+
+        stateLock.lock()
+        if !gotFirstByte {
+            gotFirstByte = true
+            stageStart = now
+        }
+        byteCount += delta
+        if now - lastUIUpdate > 0.25 {
+            lastUIUpdate = now
+            let elapsed = max(now - stageStart, 0.05)
+            mbpsToPush = Double(byteCount) * 8 / elapsed / 1_000_000
+            updateClosure = liveUpdate
+        }
+        exceeded = (now - stageStart > stageCap)
+        stateLock.unlock()
+
+        if let mbps = mbpsToPush, let update = updateClosure {
+            DispatchQueue.main.async { update(mbps) }
+        }
+        return exceeded
     }
 
     // MARK: - URLSession delegates (delegate queue, not main)
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        if !gotFirstByte {
-            gotFirstByte = true
-            stageStart = CFAbsoluteTimeGetCurrent()
-        }
-        byteCount += Int64(data.count)
-        pushLiveUpdate()
-        if CFAbsoluteTimeGetCurrent() - stageStart > stageCap {
+        if recordBytesAndCheckCap(Int64(data.count)) {
             dataTask.cancel()
         }
     }
@@ -304,20 +349,17 @@ final class SpeedTester: NSObject, ObservableObject, URLSessionDataDelegate, URL
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     didSendBodyData bytesSent: Int64,
                     totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
-        if !gotFirstByte {
-            gotFirstByte = true
-            stageStart = CFAbsoluteTimeGetCurrent()
-        }
-        byteCount += bytesSent
-        pushLiveUpdate()
-        if CFAbsoluteTimeGetCurrent() - stageStart > stageCap {
+        if recordBytesAndCheckCap(bytesSent) {
             task.cancel()
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        stateLock.lock()
         currentTask = nil
-        continuation?.resume()
+        let cont = continuation
         continuation = nil
+        stateLock.unlock()
+        cont?.resume()
     }
 }
